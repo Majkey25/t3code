@@ -17,6 +17,7 @@ import { htmlRenderFromToolItem, mcpAppFromToolItem } from "@t3tools/shared/tool
 import * as Cache from "effect/Cache";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
 import * as RcRef from "effect/RcRef";
 import * as Schema from "effect/Schema";
@@ -598,6 +599,19 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
               (row.type !== "user_input_request" || answeredCards.has(row.position)) &&
               !(row.type === "user_message" && foldedAnswerRunIds.get(row.entryId) === row.runId),
           );
+        // A miss in a long scan can evict the very next reply. Keep the completed
+        // entries from before the first miss available until this scan finishes.
+        const { largeText } = textCache;
+        let prior: HashMap.HashMap<TextKey, readonly string[]> | undefined;
+        const largeSegments = Effect.fnUntraced(function* (key: TextKey) {
+          const cached = yield* Cache.getOption(largeText, key);
+          if (Option.isSome(cached)) return cached.value;
+          prior ??= HashMap.fromIterable(yield* Cache.entries(largeText));
+          const evicted = HashMap.get(prior, key);
+          if (Option.isNone(evicted)) return yield* Cache.get(largeText, key);
+          yield* Cache.set(largeText, key, evicted.value);
+          return evicted.value;
+        });
         const documents = new Map<number, FindDocument & RenderedDocument>();
         const count = Effect.fnUntraced(function* (row: FindPayload | RenderedDocument) {
           const cached = documents.get(row.position);
@@ -616,10 +630,9 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
               row.emptyText &&
               embeddedResultRunIds.has(decoded.item.runId)
                 ? []
-                : yield* Cache.get(
-                    key.text.length <= 32_768 ? textCache.text : textCache.largeText,
-                    key,
-                  );
+                : key.text.length <= 32_768
+                  ? yield* Cache.get(textCache.text, key)
+                  : yield* largeSegments(key);
             rendered = { ...documentFor(decoded, 0), segments, sourceLength: key.text.length };
           }
           const document = {
