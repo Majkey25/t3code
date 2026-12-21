@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -40,7 +40,9 @@ module.exports = {
         if (name === "GetLogicalDrives") return () => 1 << 2;
         if (name === "GetDriveTypeW") return () => 3;
         return () => {
-          new BroadcastChannel(${JSON.stringify(channelName)}).postMessage("stalled");
+          const channel = new BroadcastChannel(${JSON.stringify(channelName)});
+          channel.postMessage("stalled");
+          channel.close();
           spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 5_000)"]);
           return 0;
         };
@@ -69,12 +71,14 @@ module.exports = {
       );
       // Time out only after the worker has started the stalled call, as a real stuck query would have.
       yield* Effect.promise(() => stalled);
+      using terminate = vi.spyOn(NodeWorkerThreads.Worker.prototype, "terminate");
       yield* TestClock.adjust("2 seconds");
       const first = yield* Fiber.join(fiber);
       expect(first).toBeNull();
+      expect(terminate).not.toHaveBeenCalled();
       expect(gate.inFlight).toBe(true);
 
-      // While termination is pending, a retry returns null immediately without spawning another worker.
+      // While the detached worker is running, a retry must not start another worker.
       const second = yield* readWindowsFixedDrivesNative().pipe(Effect.provide(layer));
       expect(second).toBeNull();
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

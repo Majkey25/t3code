@@ -104,13 +104,11 @@ const runFixedDrivesWorker = Effect.fn("resourceTelemetry.runWindowsFixedDrivesW
       finish(null);
     });
 
-    // Do not await termination on interruption or timeout: a blocked Win32 volume query
-    // cannot abort until the kernel call returns, so detach immediately while keeping
-    // `gate.inFlight` occupied until `exit`.
+    // Terminating the worker during Koffi initialization can abort the server.
+    // Detach on timeout or interruption and keep the gate occupied until exit.
     return Effect.sync(() => {
       settled = true;
       worker.unref();
-      void worker.terminate().catch(() => {});
     });
   }).pipe(Effect.timeoutOption(NATIVE_LOOKUP_TIMEOUT), Effect.map(Option.getOrElse(() => null)));
 });
