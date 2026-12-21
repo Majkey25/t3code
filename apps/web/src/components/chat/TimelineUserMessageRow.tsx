@@ -317,10 +317,12 @@ function UserFileCards({
 function UserVideoAttachment({
   file,
   standalone = false,
+  lone,
   cornerClassName,
 }: {
   readonly file: ChatFileAttachment;
   readonly standalone?: boolean;
+  readonly lone: boolean;
   readonly cornerClassName?: string | undefined;
 }) {
   const ctx = use(TimelineRowCtx);
@@ -364,13 +366,18 @@ function UserVideoAttachment({
         const preview = buildAttachmentVideoPreview(ctx.activeThreadEnvironmentId, file);
         if (preview) ctx.onImageExpand(preview);
       }}
-      className="block aspect-[4/3] w-full"
+      className={lone ? "block max-w-80" : "block aspect-[4/3] w-full"}
       videoClassName={cn(
-        "aspect-auto size-full",
+        // Use the video's own ratio once metadata arrives. Keep the play target
+        // usable even for a screen recording narrower than the play icon.
+        lone
+          ? "aspect-auto min-h-8 max-h-60 w-auto min-w-8 max-w-full bg-transparent"
+          : "aspect-auto size-full",
         !standalone && "rounded-lg border border-border/80",
       )}
       stateClassName={cn(
-        "aspect-auto min-h-full bg-black text-white",
+        "bg-black text-white",
+        lone ? "aspect-[4/3]" : "aspect-auto min-h-full",
         !standalone && "rounded-lg border border-border/80",
       )}
       onRetry={asset ? refreshAssetUrl : undefined}
@@ -758,6 +765,7 @@ function UserTimelineRow({
   const standaloneMedia = mediaOnly || mediaAboveText;
   // A lone image keeps its own shape; a 4:3 crop hides most of a wide screenshot.
   const loneImage = standaloneMedia && userVideos.length === 0 && regularImages.length === 1;
+  const loneVideo = standaloneMedia && userVideos.length === 1 && regularImages.length === 0;
   // Several images share one rounded shape, split by hairlines.
   const collage =
     standaloneMedia &&
@@ -961,8 +969,8 @@ function UserTimelineRow({
                         ? "auto-rows-[calc(6rem-0.5px)] grid-cols-[3fr_2fr]"
                         : "auto-rows-[6rem] grid-cols-2",
                   )
-                : regularImages.length + userVideos.length === 1
-                  ? "w-80 max-w-full"
+                : loneVideo
+                  ? "w-80 max-w-full has-[video]:w-fit"
                   : "w-80 max-w-full grid-cols-2 gap-2",
         )}
       >
@@ -1057,9 +1065,8 @@ function UserTimelineRow({
             key={file.id}
             file={file}
             standalone={standaloneMedia}
-            cornerClassName={
-              regularImages.length + userVideos.length === 1 ? mediaCornerClassName : undefined
-            }
+            lone={loneVideo}
+            cornerClassName={loneVideo ? mediaCornerClassName : undefined}
           />
         ))}
       </div>
