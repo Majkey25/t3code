@@ -104,14 +104,16 @@ export const reorderActive =
   (input: Pick<ReorderActiveThreadInput, "orderKey">): ThreadShellUpdate =>
   (thread, now) => ({ ...thread, activeOrderKey: input.orderKey, activeOrderAt: now });
 
+export const isManualRename = (
+  input: UpdateThreadMetadataInput,
+): input is UpdateThreadMetadataInput & { readonly title: string } =>
+  input.title !== undefined && input.regenerateTitle !== true;
+
 // Manual renames also cancel a pending title generation on the server.
-export const rename = ({
-  title,
-  regenerateTitle,
-}: UpdateThreadMetadataInput): ThreadShellUpdate | undefined =>
-  title === undefined || regenerateTitle === true
-    ? undefined
-    : (thread) => ({ ...thread, title, titleRegeneration: null });
+export const rename = (input: UpdateThreadMetadataInput): ThreadShellUpdate | undefined =>
+  isManualRename(input)
+    ? (thread) => ({ ...thread, title: input.title, titleRegeneration: null })
+    : undefined;
 
 // Shown at once, so a composer that releases its accepted pick keeps showing it.
 export const setModelSelection =

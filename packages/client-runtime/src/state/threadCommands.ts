@@ -208,18 +208,21 @@ export function createThreadEnvironmentAtoms<R, E>(
     return { requestId, sequence: result.sequence };
   });
 
-  // Counts the commands that move or remove a thread's row. A list that holds its rows while
+  // Counts the commands that rename, move or remove a thread's row. A list that holds its rows while
   // environments synchronize (`stepSteadyShells`) shows the user's own change at once.
   const rowActionsAtom = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make(0).pipe(Atom.keepAlive),
   );
   const rowAction = <W extends { readonly environmentId: EnvironmentId }, A, E>(
     command: AtomCommand<W, A, E>,
+    applies?: (target: W) => boolean,
   ): AtomCommand<W, A, E> => ({
     label: command.label,
     run: (registry, target) =>
       Effect.suspend(() => {
-        registry.update(rowActionsAtom(target.environmentId), (count) => count + 1);
+        if (applies === undefined || applies(target)) {
+          registry.update(rowActionsAtom(target.environmentId), (count) => count + 1);
+        }
         return command.run(registry, target);
       }),
   });
@@ -370,6 +373,9 @@ export function createThreadEnvironmentAtoms<R, E>(
   };
   const commands = {
     ...sent,
+    updateMetadata: rowAction(sent.updateMetadata, ({ input }) =>
+      ThreadShellUpdates.isManualRename(input),
+    ),
     delete: rowAction(sent.delete),
     archive: rowAction(sent.archive),
     unarchive: rowAction(sent.unarchive),
