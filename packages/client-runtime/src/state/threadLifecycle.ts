@@ -172,11 +172,12 @@ export function createOptimisticThreadLifecycle<R, E>(
     CE,
   >(
     command: AtomCommand<Target<Input>, A, CE>,
-    update: (input: Input) => ThreadShellUpdate,
+    update: (input: Input) => ThreadShellUpdate | undefined,
   ) =>
-    through(command, (queue, target, sent) =>
-      queue.optimistic(threadOf(target), update(target.input), sent),
-    );
+    through(command, (queue, target, sent) => {
+      const preview = update(target.input);
+      return preview === undefined ? sent : queue.optimistic(threadOf(target), preview, sent);
+    });
 
   const queueWhenOffline = <
     Input extends { readonly threadId: ThreadId },
