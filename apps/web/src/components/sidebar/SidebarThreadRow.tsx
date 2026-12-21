@@ -982,6 +982,7 @@ function ThreadRenameInput(props: {
       autoFocus
       value={props.title}
       dir="auto"
+      data-title-input
       aria-label={gt`Thread title`}
       onChange={(event) => props.onTitleChange(event.target.value)}
       onFocus={(event) => event.currentTarget.select()}

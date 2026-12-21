@@ -596,6 +596,7 @@ function ProjectDetail({
                 size="sm"
                 className="w-full sm:w-64"
                 dir="auto"
+                data-title-input
                 aria-label={gt`Project name`}
                 disabled={!canEditGroup}
                 defaultValue={group.displayName}
