@@ -2396,6 +2396,37 @@ describe("environment query lifecycle", () => {
     }),
   );
 
+  it.effect("waits for an answer slower than its interval, and resends one that never comes", () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+      let executions = 0;
+      const started = Latch.makeUnsafe();
+      const answered = Latch.makeUnsafe();
+      const harness = yield* makeEnvironmentQueryHarness(
+        Effect.suspend(() => {
+          started.openUnsafe();
+          return Effect.as(answered.await, (executions += 1));
+        }),
+        { refreshIntervalMs: 1_000 },
+      );
+      const registry = yield* mountEnvironmentQuery(harness.atom);
+
+      yield* started.await;
+      vi.advanceTimersByTime(5_000);
+      answered.openUnsafe();
+      expect(yield* readEnvironmentQuery(registry, harness.atom)).toBe(1);
+
+      answered.closeUnsafe();
+      vi.advanceTimersByTime(1_000);
+      expect(executions).toBe(2);
+      vi.advanceTimersByTime(59_000);
+      expect(executions).toBe(2);
+      vi.advanceTimersByTime(1_000);
+      expect(executions).toBe(3);
+    }),
+  );
+
   it.effect("keeps interval polling while another mounted view still reads the query", () =>
     Effect.gen(function* () {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

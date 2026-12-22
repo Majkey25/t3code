@@ -627,6 +627,9 @@ const refreshOnSignalWhileRead =
     );
   };
 
+/** How long a polled request may stay unanswered before it is sent again. */
+const UNANSWERED_RESEND_MS = 60_000;
+
 /**
  * Runs a query again `intervalMs` after each answer, until `isFinal` holds. The timer belongs to
  * the cached answer, so one that lands after its last reader left expires too. An answer that
@@ -636,16 +639,21 @@ const refreshEveryUntilFinal =
   (get: Atom.AtomContext, intervalMs: number, isFinal: () => boolean) =>
   <A, E, R>(run: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const restart = Effect.sync(() => {
-      clearTimeout(timer);
-      // oxlint-disable-next-line effecttsgo/global-timers-in-effect -- It outlives this run.
-      timer = setTimeout(() => {
-        if (!isFinal()) get.refreshSelf();
-      }, intervalMs);
-      get.addFinalizer(() => clearTimeout(timer));
-    });
-    // Started with the run too, so a request that never answers is sent again.
-    return restart.pipe(Effect.andThen(run), Effect.ensuring(restart));
+    const restart = (delayMs: number) =>
+      Effect.sync(() => {
+        clearTimeout(timer);
+        // oxlint-disable-next-line effecttsgo/global-timers-in-effect -- It outlives this run.
+        timer = setTimeout(() => {
+          if (!isFinal()) get.refreshSelf();
+        }, delayMs);
+        get.addFinalizer(() => clearTimeout(timer));
+      });
+    // Started with the run too, so a request that never answers is sent again. Refreshing interrupts
+    // the run, so an answer slower than the interval gets longer to arrive.
+    return restart(Math.max(intervalMs, UNANSWERED_RESEND_MS)).pipe(
+      Effect.andThen(run),
+      Effect.ensuring(restart(intervalMs)),
+    );
   };
 
 const isStale = (result: AsyncResult.AsyncResult<unknown, unknown>, staleTimeMs: number) => {
