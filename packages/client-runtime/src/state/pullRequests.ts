@@ -55,6 +55,7 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentQueryAtomFamily,
+  executeAtomQuery,
   queryPersistenceKey,
   type QueryAnswerHandler,
 } from "./runtime.ts";
@@ -93,7 +94,23 @@ export class EnvironmentHttpConnectionNotReadyError extends Schema.TaggedError<E
 ) {}
 
 const LINKED_PULL_REQUEST_IDLE_TTL_MS = 5_000;
+const DETAIL_STALE_TIME_MS = 60_000;
 export const PULL_REQUEST_ACTIVITY_STALE_TIME_MS = 60_000;
+
+// A prompt link reads once and can unmount before background revalidation runs.
+export function readPromptLinkPullRequest<E>(
+  registry: AtomRegistry.AtomRegistry,
+  atom: Atom.Atom<AsyncResult.AsyncResult<PullRequestDetail, E>>,
+) {
+  const cached = registry.get(atom);
+  return executeAtomQuery(registry, atom, {
+    refresh:
+      cached._tag === "Failure" ||
+      // oxlint-disable-next-line effecttsgo/global-date -- AsyncResult timestamps use Date.now() outside Effect.
+      (cached._tag === "Success" && Date.now() - cached.timestamp >= DETAIL_STALE_TIME_MS),
+    reportFailure: false,
+  });
+}
 
 function normalizePullRequestQuery<A>(
   query: (target: { readonly environmentId: EnvironmentId; readonly input: PullRequestRef }) => A,
@@ -1594,11 +1611,7 @@ export function createPullRequestEnvironmentAtoms<R, E>(
         persistence: detailPersistence,
         tag: WS_METHODS.pullRequestsDetail,
         execute: (input) => routedRequest(WS_METHODS.pullRequestsDetail, input),
-        staleTimeMs: 60_000,
-        // No server event reports an edit made on the host, and never final: a merged pull
-        // request's title and description stay editable. Longer than the server's 60 s detail
-        // cache: at 60 s a re-read races that cache's expiry and can get the old answer again.
-        refreshIntervalMs: 65_000,
+        staleTimeMs: DETAIL_STALE_TIME_MS,
         refreshTrigger: refRefreshTrigger,
         onAnswer: (target, value, registry) =>
           Effect.sync(() => {
@@ -1661,6 +1674,15 @@ export function createPullRequestEnvironmentAtoms<R, E>(
           ),
       },
     ),
+  );
+  // Keep the five-minute cache of patched answers, but poll only while a view reads the detail.
+  // Poll just past the 60 s cache for open PRs. Merged PRs also allow edits on the host.
+  const liveDetail = Atom.family((source: ReturnType<typeof detail>) =>
+    source.pipe(Atom.withRefresh(65_000), Atom.swr({ staleTime: DETAIL_STALE_TIME_MS })),
+  );
+  // A hover may already have picked up the new detail revision while the comments were closed.
+  const liveActivity = Atom.family((source: ReturnType<typeof activity>) =>
+    source.pipe(Atom.swr({ staleTime: PULL_REQUEST_ACTIVITY_STALE_TIME_MS })),
   );
   // Pages read the strict detail and other surfaces the default one; patch whichever is loaded
   // without starting a read of the other.
@@ -2001,12 +2023,12 @@ export function createPullRequestEnvironmentAtoms<R, E>(
       tag: WS_METHODS.pullRequestsFilterOptions,
       staleTimeMs: 5 * 60_000,
     }),
-    detail,
+    detail: (target: Parameters<typeof detail>[0]) => liveDetail(detail(target)),
     detailReadVersion,
     preview,
     previewCard,
     checks,
-    activity,
+    activity: (target: Parameters<typeof activity>[0]) => liveActivity(activity(target)),
     artifacts: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:pull-requests:artifacts",
       tag: WS_METHODS.pullRequestsArtifacts,

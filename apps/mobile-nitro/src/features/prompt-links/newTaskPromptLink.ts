@@ -9,6 +9,7 @@ import {
   parseNewThreadLink,
   resolvePromptLinkModelSelection,
 } from "@t3tools/client-runtime/prompt-links";
+import { readPromptLinkPullRequest } from "@t3tools/client-runtime/state/pull-requests";
 import {
   executeAtomQuery,
   isAtomCommandInterrupted,
@@ -205,7 +206,8 @@ async function openProjectDraft(project: EnvironmentProject, request: LinkedDraf
   let pullRequestUnavailable: number | null = null;
   let draft = appAtomRegistry.get(newChatDraftAtom);
   if (request.pullRequest) {
-    const detail = await runQuery(
+    const detail = await readPromptLinkPullRequest(
+      appAtomRegistry,
       pullRequests.detail({
         environmentId: project.environmentId,
         input: {
