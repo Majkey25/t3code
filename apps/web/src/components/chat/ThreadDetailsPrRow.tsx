@@ -128,8 +128,11 @@ export function ThreadDetailsPrRow({
           ? { projectId: project.id as ProjectId, repository, number }
           : null
       : null;
+  // The stored status fills an ended pull request's row, so only its hover card reads the host.
+  const [cardRequested, setCardRequested] = useState(false);
+  const readsHost = cardRequested || pr === null || pr.state === "open";
   const detailAtom =
-    reference === null
+    reference === null || !readsHost
       ? null
       : pullRequestEnvironment.detail({
           environmentId,
@@ -141,7 +144,7 @@ export function ThreadDetailsPrRow({
   const supportsChecks =
     serverConfigs.get(environmentId)?.environment.capabilities.pullRequestChecks === true;
   const checksAtom =
-    supportsChecks && reference !== null && detailData !== null
+    supportsChecks && reference !== null && detailData?.state === "open"
       ? pullRequestEnvironment.checks({ environmentId, input: reference })
       : null;
   const checksData = useEnvironmentQuerySelector(checksAtom, selectEnvironmentQueryData);
@@ -513,8 +516,8 @@ export function ThreadDetailsPrRow({
               }
             : null;
 
-  const watching =
-    onStopWatching !== undefined && (detail?.state ?? pr?.state ?? "open") === "open";
+  const ended = (detail?.state ?? pr?.state ?? "open") !== "open";
+  const watching = onStopWatching !== undefined && !ended;
   const watchControl = (part: "secondary" | "icon") =>
     watching ? (
       <SharedTooltipTrigger
@@ -549,6 +552,11 @@ export function ThreadDetailsPrRow({
       </SharedTooltipTrigger>
     ) : null;
 
+  const requestCard = () => {
+    preloadPullRequestDetailPanel();
+    setCardRequested(true);
+  };
+
   // The title row wraps to two lines; a conventional-commit prefix eats most of one line.
   const openRow = (text: string, part: "row" | "primary", wrap = false) => (
     <SharedTooltipTrigger
@@ -560,8 +568,8 @@ export function ThreadDetailsPrRow({
           size="sm"
           part={wrap ? "title" : part}
           aria-label={openAriaLabel}
-          onPointerEnter={preloadPullRequestDetailPanel}
-          onFocus={preloadPullRequestDetailPanel}
+          onPointerEnter={requestCard}
+          onFocus={requestCard}
           onClick={onOpen}
           onAuxClick={onOpen}
         />
@@ -582,13 +590,15 @@ export function ThreadDetailsPrRow({
     </SharedTooltipTrigger>
   );
 
-  const showChecks = detail !== null && checksRollup !== null && !conflicting && !detail.isDraft;
+  const showChecks =
+    detail !== null && !ended && checksRollup !== null && !conflicting && !detail.isDraft;
 
   return (
     <>
-      {detail !== null && (showChecks || trailingAction !== null || watching) ? (
+      {title &&
+      (ended || (detail !== null && (showChecks || trailingAction !== null || watching))) ? (
         <div className="pb-1.5">
-          {openRow(detail.title, "row", true)}
+          {openRow(title, "row", true)}
           <div className="flex h-5 min-w-0 items-center gap-0.5 ps-9 pe-2.5 text-xs text-muted-foreground pointer-coarse:h-8">
             <span aria-hidden className="me-1 shrink-0 tabular-nums">
               #{number}

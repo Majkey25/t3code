@@ -16,6 +16,8 @@ import "~/index.css";
 
 const state = vi.hoisted(() => ({
   title: "Test PR",
+  pullRequestState: "open" as "open" | "merged" | "closed",
+  hostReads: 0,
   issuesSupported: false,
   isDraft: false,
   headSha: "shown-head",
@@ -60,7 +62,7 @@ const queryData = () => ({
   url: "https://github.com/owner/repo/pull/1",
   number: 1,
   title: state.title,
-  state: "open",
+  state: state.pullRequestState,
   isDraft: state.isDraft,
   headSha: state.headSha,
   mergeability: "mergeable",
@@ -85,8 +87,11 @@ const queryData = () => ({
 });
 vi.mock(import("~/state/query"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useEnvironmentQuerySelector: ((_atom: unknown, select: (result: unknown) => unknown) =>
-    select(AsyncResult.success(queryData()))) as never,
+  useEnvironmentQuerySelector: ((atom: unknown, select: (result: unknown) => unknown) => {
+    if (atom === null) return select(AsyncResult.initial());
+    state.hostReads += 1;
+    return select(AsyncResult.success(queryData()));
+  }) as never,
   useEnvironmentQueryIsNewer: () => true,
   useEnvironmentQueryRefresh: () => ({ refresh: vi.fn(), isPending: () => false }),
   useEnvironmentQuery: (() => ({
@@ -235,6 +240,8 @@ async function setup() {
 
   state.issuesSupported = false;
   state.title = "Test PR";
+  state.pullRequestState = "open";
+  state.hostReads = 0;
   state.headSha = "shown-head";
   state.isDraft = false;
   state.status = "success";
@@ -346,3 +353,42 @@ it("lays a right-to-left title out right to left in the row's card, so a long on
   expect(word.left).toBeGreaterThanOrEqual(box.left - 0.5);
   expect(word.right).toBeLessThanOrEqual(box.right + 0.5);
 });
+
+it.each(["merged", "closed"] as const)(
+  "reads a %s linked pull request from the host only for its hover card",
+  async (pullRequestState) => {
+    await using screen = await setup();
+    state.pullRequestState = pullRequestState;
+    state.projects = [repositoryProject];
+    state.pullRequests = [
+      {
+        host: "github.com",
+        repository: "owner/repo",
+        number: 1,
+        url: "https://github.com/owner/repo/pull/1",
+        source: "manual",
+        linkedAt: "2026-10-30T00:00:00.000Z",
+        snapshot: {
+          state: pullRequestState,
+          title: "Test PR",
+          headBranch: "feature",
+          baseBranch: "main",
+          isDraft: false,
+          updatedAt: null,
+          syncedAt: "2026-10-30T00:00:00.000Z",
+        },
+        stack: null,
+      },
+    ];
+    await act(async () => {
+      await screen.rerender(
+        <ThreadDetailsThreadPrRows threadRef={threadRef} project={repositoryProject} />,
+      );
+    });
+    const title = screen.getByText("Test PR");
+    await expect.element(title).toBeVisible();
+    expect(state.hostReads).toBe(0);
+    await userEvent.hover(title);
+    await expect.element(page.getByText("main ← feature")).toBeVisible();
+  },
+);
