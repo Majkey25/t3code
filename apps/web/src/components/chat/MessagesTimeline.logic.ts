@@ -1492,6 +1492,9 @@ function deriveTurnFolds(input: {
       if (
         entry.id === visibleCompactionId ||
         timelineEntryIsPersistentResourceCard(entry) ||
+        (entry.kind === "event" &&
+          entry.projectedItem.item.type === "subagent" &&
+          entry.projectedItem.item.parallelReply) ||
         input.liveSubagentEntryIds.has(entry.id) ||
         input.retainedAssistantReplyEntryIds.has(entry.id)
       ) {

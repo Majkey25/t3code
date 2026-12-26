@@ -280,6 +280,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
  */
 export function ComposerModelPicker({
   multipleModelsEnabled,
+  parallelReplies,
   multipleModelSelections,
   onMultipleModelSelectionsChange,
   selectedModelSelection,
@@ -287,9 +288,10 @@ export function ComposerModelPicker({
   ...pickerProps
 }: Omit<
   ComponentProps<typeof ProviderModelPicker>,
-  "selectedModels" | "onToggleModel" | "onInstanceModelChange"
+  "selectedModels" | "onToggleModel" | "onInstanceModelChange" | "onClearParallelReplies"
 > & {
   readonly multipleModelsEnabled: boolean;
+  readonly parallelReplies?: boolean;
   readonly multipleModelSelections: ReadonlyArray<ModelSelection> | null;
   readonly onMultipleModelSelectionsChange: (
     selections: ReadonlyArray<ModelSelection> | null,
@@ -315,6 +317,11 @@ export function ComposerModelPicker({
       return (resolvedModel?.slug ?? selection.model) === model;
     };
     const exists = current.some(matchesModel);
+    if (
+      parallelReplies &&
+      (matchesModel(selectedModelSelection) || (!exists && current.length >= 3))
+    )
+      return;
     const next = exists
       ? current.filter((selection) => !matchesModel(selection))
       : [
@@ -344,6 +351,9 @@ export function ComposerModelPicker({
               ? { selectedModels: multipleModelSelections }
               : {}),
             onToggleModel: toggleModel,
+            ...(parallelReplies
+              ? { onClearParallelReplies: () => onMultipleModelSelectionsChange(null) }
+              : {}),
           }
         : {})}
       onInstanceModelChange={(instanceId, model) => {

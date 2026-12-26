@@ -4035,7 +4035,7 @@ describe("live subagents after their parent turn settles", () => {
     second: number,
     status: OrchestrationV2TurnItem["status"],
     origin: "app_owned" | "provider_native" = "app_owned",
-  ): OrchestrationV2TurnItem => ({
+  ): Extract<OrchestrationV2TurnItem, { type: "subagent" }> => ({
     ...base(id, second),
     status,
     completedAt: status === "running" ? null : at(second),
@@ -4115,6 +4115,13 @@ describe("live subagents after their parent turn settles", () => {
       ]);
     },
   );
+
+  it("keeps completed parallel replies visible after the parent settles", () => {
+    const rows = rowsFor([
+      { ...child("reply", 3, "completed"), parallelReply: true, result: "Second opinion" },
+    ]);
+    expect(rows.map((row) => row.id)).toEqual(["user", `turn-fold:${runId}`, "reply", "assistant"]);
+  });
 
   it("keeps a launch batch visible while any member is still running", () => {
     const rows = rowsFor([child("done", 3, "completed"), child("live", 4, "running")]);

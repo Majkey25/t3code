@@ -937,13 +937,23 @@ const make = Effect.gen(function* () {
             );
       case "message.dispatch":
         return orchestrator.getThreadRecords(command.threadId, []).pipe(
-          Effect.flatMap((projection) =>
-            assertProviderInstanceEnabled({
-              projectId: projection.thread.projectId,
-              commandId: command.commandId,
-              instanceId: (command.modelSelection ?? projection.thread.modelSelection).instanceId,
-            }),
-          ),
+          Effect.flatMap((projection) => {
+            const check = (selection: typeof projection.thread.modelSelection) =>
+              assertProviderInstanceEnabled({
+                projectId: projection.thread.projectId,
+                commandId: command.commandId,
+                instanceId: selection.instanceId,
+              });
+            const primary = check(command.modelSelection ?? projection.thread.modelSelection);
+            return command.parallelModels === undefined
+              ? primary
+              : Effect.andThen(
+                  primary,
+                  Effect.forEach(command.parallelModels, ({ selection }) => check(selection), {
+                    discard: true,
+                  }),
+                );
+          }),
         );
       case "delegated_task.request":
         return orchestrator.getThreadRecords(command.parentThreadId, []).pipe(

@@ -215,6 +215,7 @@ const make = Effect.gen(function* () {
       const task = parent.subagents.find((candidate) => candidate.origin === "app_owned");
       if (
         task === undefined ||
+        task.completionDelivery?.state === "disposed" ||
         parent.thread.archivedAt !== null ||
         parent.thread.deletedAt !== null
       ) {

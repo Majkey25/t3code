@@ -490,6 +490,7 @@ export function SubagentTurnItemLink({
       status={item.status}
       driver={item.driver}
       title={formatSubagentDisplayTitle(item.title || background?.fallbackTitle || gt`Subagent`)}
+      parallelReply={item.parallelReply === true}
       result={item.result}
       progress={item.progress}
       startedAt={item.startedAt}
@@ -518,6 +519,7 @@ function SubagentTimelineLink(props: {
   readonly origin: OrchestrationV2Subagent["origin"];
   readonly driver: ProviderDriverKind;
   readonly title: string;
+  readonly parallelReply?: boolean;
   readonly result: string | null;
   readonly progress: string | undefined;
   readonly status: OrchestrationV2TurnItem["status"];
@@ -558,7 +560,8 @@ function SubagentTimelineLink(props: {
   const panel = threadId !== null || remoteOpener?.mode === "linked";
   const liveStatus = agent?.status ?? props.status;
   const status = props.event ? props.event.status : liveStatus;
-  const requests = use(TimelineRowCtx)?.subagentRequests;
+  const timeline = use(TimelineRowCtx);
+  const requests = timeline?.subagentRequests;
   const request = !props.event && threadId ? requests?.get(threadId) : undefined;
   const attention = request === "approval" ? gt`Needs approval` : request ? gt`Needs input` : null;
   const statusLabel = props.event?.label ?? attention ?? m(subagentStatusVisual(liveStatus).label);
@@ -648,6 +651,7 @@ function SubagentTimelineLink(props: {
     );
   }
 
+  const reply = props.parallelReply ? result : null;
   const row = {
     "data-v2-item-type": "subagent",
     "aria-description": statusLabel,
@@ -675,7 +679,7 @@ function SubagentTimelineLink(props: {
         ) : null}
         {attention ? (
           <span className="shrink-0 text-xs text-warning-foreground">{attention}</span>
-        ) : detail !== null && detail !== props.title && detail !== statusLabel ? (
+        ) : !reply && detail !== null && detail !== props.title && detail !== statusLabel ? (
           <span className={cn("min-w-0 flex-1 truncate", failed && "text-destructive-foreground")}>
             {detail.includes("/") && !detail.includes(" ") ? (
               <MiddleTruncate value={detail} showTitle={false} className="flex" />
@@ -722,7 +726,7 @@ function SubagentTimelineLink(props: {
       </span>
     ),
   };
-  return (
+  const header = (
     <Tooltip>
       <TooltipTrigger
         delay={200}
@@ -740,6 +744,20 @@ function SubagentTimelineLink(props: {
       />
       <ThreadHoverCardPopup>{tooltip}</ThreadHoverCardPopup>
     </Tooltip>
+  );
+  return reply ? (
+    <>
+      {header}
+      <div className="ms-7 min-w-0 pb-3 text-sm text-foreground">
+        <ChatMarkdown
+          text={reply}
+          cwd={timeline?.markdownCwd}
+          threadRef={timeline?.threadRef ?? undefined}
+        />
+      </div>
+    </>
+  ) : (
+    header
   );
 }
 
