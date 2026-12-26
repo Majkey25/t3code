@@ -355,6 +355,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   activeInstanceId: ProviderInstanceId;
   model: string;
   selectedModels?: ReadonlyArray<{ instanceId: ProviderInstanceId; model: string }>;
+  onClearParallelReplies?: (() => void) | undefined;
   onToggleModel?: (instanceId: ProviderInstanceId, model: string) => void;
   lockedProvider: ProviderDriverKind | null;
   lockedContinuationGroupKey?: string | null;
@@ -364,7 +365,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   terminalOpen: boolean;
   onRequestClose?: () => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
-  getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
+  getModelDisabledReason?: (
+    instanceId: ProviderInstanceId,
+    model: string,
+    parallel?: boolean,
+  ) => string | null;
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
   /** The owning popup moves focus here when it opens (its `initialFocus`). */
   searchInputRef: RefObject<HTMLInputElement | null>;
@@ -384,7 +389,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     keybindings: providedKeybindings,
     modelOptionsByInstance,
     instanceEntries,
-    getModelDisabledReason,
+    getModelDisabledReason: disabledReason,
     onInstanceModelChange,
     onToggleModel,
     onRequestClose,
@@ -531,6 +536,20 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     });
   };
 
+  const [addingReplies, setAddingReplies] = useState(false);
+  const parallel =
+    props.onClearParallelReplies !== undefined &&
+    (addingReplies || props.selectedModels !== undefined);
+  const getModelDisabledReason = (instanceId: ProviderInstanceId, model: string) => {
+    if (
+      parallel &&
+      selectedModelKeySet.size >= 3 &&
+      !selectedModelKeySet.has(modelPickerModelKey(instanceId, model))
+    ) {
+      return gt`Remove a model to add another.`;
+    }
+    return disabledReason?.(instanceId, model, parallel);
+  };
   const handleModelSelect = (
     modelSlug: string,
     instanceId: ProviderInstanceId,
@@ -549,7 +568,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     }
     const resolvedModel = resolveSelectableModel(entry.driverKind, modelSlug, options);
     if (!resolvedModel) return null;
-    if (additive && onToggleModel) {
+    if ((additive || parallel) && onToggleModel) {
       onToggleModel(instanceId, resolvedModel);
     } else {
       onInstanceModelChange(instanceId, resolvedModel);
@@ -562,7 +581,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     terminalOpen: props.terminalOpen,
     modelPickerOpen: true,
   } as const;
-  const lockedProvider = props.lockedProvider;
+  // Extra replies open separate sessions. Only switching the primary requires a handoff.
+  const lockedProvider = parallel ? null : props.lockedProvider;
   const lockedContinuationGroupKey = props.lockedContinuationGroupKey;
   const canOpenProviderSetup = onOpenProviderSetup !== undefined;
 
@@ -1276,6 +1296,29 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onRequestClose={onRequestClose}
               onOpenProviderSetup={onOpenProviderSetup}
             />
+            {props.onClearParallelReplies && onToggleModel ? (
+              <div className="shrink-0 border-t border-border/60 px-3 py-2 text-xs">
+                <label className="flex cursor-pointer items-center gap-2 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={parallel}
+                    onChange={(event) => {
+                      setAddingReplies(event.currentTarget.checked);
+                      if (!event.currentTarget.checked) props.onClearParallelReplies?.();
+                    }}
+                  />
+                  <T>Ask together</T>
+                </label>
+                {parallel ? (
+                  <p className="mt-1 text-muted-foreground">
+                    <T>
+                      Add up to two models in Plan mode. Each gets this question and project access
+                      and uses its own quota.
+                    </T>
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
             {props.listFooter}
           </div>
         </Combobox>

@@ -1795,3 +1795,58 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
   );
   await expect.element(search).not.toBeInTheDocument();
 });
+
+it.each([true, false])(
+  "parallel composer sends a second opinion only while Ask together is checked (%s)",
+  async (enabled) => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1440, 900);
+    const thread = threadWithHistory(`parallel-${enabled}`, 1);
+    using _environment = installFakeEnvironment([thread], {
+      providers: [CODEX_PROVIDER, CLAUDE_PROVIDER],
+      acceptCommands: true,
+      parallelReplies: true,
+    });
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+    const editor = page.getByTestId("composer-editor");
+    const question = "What could cause a stale cache after sign out?";
+    await userEvent.click(editor);
+    await insertText(question);
+    const trigger = document.querySelector<HTMLElement>("[data-chat-provider-model-picker]")!;
+    await userEvent.click(trigger);
+    const ask = page.getByRole("checkbox", { name: "Ask together" });
+    await ask.click();
+    await page.getByPlaceholder("Search models...").fill("Opus");
+    await page.getByRole("option", { name: /Opus 4.6/ }).click();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(trigger);
+    await expect.element(ask).toBeChecked();
+    if (!enabled) await ask.click();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(editor);
+    await userEvent.keyboard("{Enter}");
+    const sends = () => dispatchedCommands().filter((c) => c.type === "message.dispatch");
+    await vi.waitFor(() => expect(sends()).toHaveLength(1));
+
+    const [send] = sends();
+    expect(send?.text).toBe(question);
+    expect(send?.modelSelection?.instanceId).toBe("codex");
+    expect(send?.parallelModels).toEqual(
+      enabled
+        ? [
+            expect.objectContaining({
+              selection: expect.objectContaining({
+                instanceId: "claudeAgent",
+                model: "claude-opus-4-6",
+              }),
+              text: question,
+            }),
+          ]
+        : undefined,
+    );
+  },
+);
