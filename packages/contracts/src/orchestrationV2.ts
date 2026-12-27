@@ -2499,6 +2499,7 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
     Schema.Struct({
       ...base,
       type: Schema.Literal("subagent"),
+      parallelReply: Schema.optionalKey(Schema.Literal(true)),
       subagentId: NodeId,
       origin: Schema.Literals(["provider_native", "app_owned"]),
       driver: ProviderDriverKind,
@@ -3975,6 +3976,12 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("message.dispatch"),
+    parallelModels: Schema.optionalKey(
+      Schema.Array(Schema.Struct({ selection: ModelSelection, text: Schema.String })).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(2),
+      ),
+    ),
     notification: Schema.optional(OrchestrationV2Notification),
     /** Sends this pending guest message; the server uses the guest's text, not `text`. */
     guestMessageId: Schema.optional(GuestMessageId),

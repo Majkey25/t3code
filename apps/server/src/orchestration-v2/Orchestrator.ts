@@ -113,7 +113,7 @@ import {
 } from "../sourceControl/threadPullRequests.ts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { applyClaudePromptEffortPrefix, modelSelectionsEqual } from "@t3tools/shared/model";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
@@ -11884,14 +11884,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command: Extract<OrchestrationV2Command, { readonly type: "delegated_task.request" }>,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
       effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+      parallelSlot?: number,
     ) {
-      const parentProjection = yield* projectionStore
-        .getRunProviderRecords(command.parentThreadId, command.parentRunId, command.parentNodeId)
-        .pipe(
-          Effect.mapError(
-            (cause) => new OrchestratorProjectionError({ threadId: command.parentThreadId, cause }),
-          ),
-        );
+      const parentProjection =
+        parallelSlot === undefined
+          ? yield* projectionStore
+              .getRunProviderRecords(
+                command.parentThreadId,
+                command.parentRunId,
+                command.parentNodeId,
+              )
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new OrchestratorProjectionError({ threadId: command.parentThreadId, cause }),
+                ),
+              )
+          : yield* getProjectionWithPendingEvents(command.parentThreadId, events, {
+              keepRunIds: [command.parentRunId],
+              omitOlderCompletedRuns: "dispatch",
+            });
       const parentRun = parentProjection.runs.find(
         (candidate) => candidate.id === command.parentRunId,
       );
@@ -11939,17 +11951,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
 
       const now = command.createdAt ?? (yield* DateTime.now);
+      // One receipt covers the whole send. Only the derived child IDs need a slot.
+      const idSeed =
+        parallelSlot === undefined
+          ? command.commandId
+          : CommandId.make(`parallel:${command.commandId}:${parallelSlot}`);
       const taskNodeId = idAllocator.derive.delegatedTaskNode({
-        commandId: command.commandId,
+        commandId: idSeed,
       });
       const childThreadId = idAllocator.derive.delegatedTaskThread({
-        commandId: command.commandId,
+        commandId: idSeed,
       });
       const childMessageId = idAllocator.derive.delegatedTaskMessage({
-        commandId: command.commandId,
+        commandId: idSeed,
       });
       const taskTurnItemId = idAllocator.derive.delegatedTaskTurnItem({
-        commandId: command.commandId,
+        commandId: idSeed,
       });
       const taskTitle = subagentThreadTitle({
         parentTitle: parentProjection.thread.title,
@@ -11991,6 +12008,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
+        // The user reads these replies in the timeline. Never wake the primary to summarize them.
+        ...(parallelSlot === undefined
+          ? {}
+          : {
+              completionDelivery: { state: "disposed" as const, observedByRunId: null },
+            }),
         status: "running",
         result: null,
         startedAt: now,
@@ -12032,6 +12055,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         updatedAt: now,
         type: "subagent",
         subagentId: taskNodeId,
+        ...(parallelSlot === undefined ? {} : { parallelReply: true as const }),
         origin: "app_owned",
         driver: targetAdapter.driver,
         providerInstanceId: command.modelSelection.instanceId,
@@ -19528,7 +19552,91 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 text: guestSend.text,
                 context: { version: 1 as const, records: [], guest: guestSend.guest },
               };
+        const others = dispatched.parallelModels;
+        if (others !== undefined) {
+          const primary = dispatched.modelSelection ?? thread.modelSelection;
+          const selections = [primary, ...others.map((target) => target.selection)];
+          // Only the provider-specific effort prefix may differ between the prompts.
+          const question = applyClaudePromptEffortPrefix(dispatched.text, "ultrathink");
+          if (
+            dispatched.createdBy !== "user" ||
+            dispatched.creationSource !== "web" ||
+            dispatched.dispatchMode.type !== "start_immediately" ||
+            command.guestMessageId !== undefined ||
+            dispatched.sourcePlanRef !== undefined ||
+            dispatched.delegatedCompletion !== undefined ||
+            dispatched.manualContinuationOfRunId !== undefined ||
+            dispatched.restartContinuationOfRunId !== undefined ||
+            dispatched.usageLimitContinuationOfRunId !== undefined ||
+            dispatched.steerFollowUpOfRunId !== undefined ||
+            dispatched.senderThreadId !== undefined ||
+            dispatched.scheduledTaskId !== undefined ||
+            dispatched.attachments.length > 0 ||
+            dispatched.context !== undefined ||
+            dispatched.text.trim().length === 0 ||
+            dispatched.text.trimStart().startsWith("/") ||
+            others.length < 1 ||
+            others.length > 2 ||
+            others.some(
+              (target) => applyClaudePromptEffortPrefix(target.text, "ultrathink") !== question,
+            ) ||
+            selections.some((entry, i) =>
+              selections
+                .slice(0, i)
+                .some(
+                  (other) => entry.instanceId === other.instanceId && entry.model === other.model,
+                ),
+            )
+          ) {
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause:
+                "Parallel replies require a plain text message and two or three distinct models.",
+            });
+          }
+        }
         cancelUnsettledEffects = yield* dispatchMessage(dispatched, events, effects);
+        if (others !== undefined) {
+          const run = (yield* Ref.get(events)).find(
+            (event) =>
+              event.type === "run.created" &&
+              event.threadId === command.threadId &&
+              event.payload.userMessageId === command.messageId,
+          );
+          if (
+            run?.type !== "run.created" ||
+            run.payload.status !== "starting" ||
+            run.payload.rootNodeId === null
+          ) {
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: "Wait for the current turn to finish before asking multiple models.",
+            });
+          }
+          for (const [index, { selection, text }] of others.entries()) {
+            yield* dispatchDelegatedTaskRequest(
+              {
+                type: "delegated_task.request",
+                commandId: command.commandId,
+                createdBy: "user",
+                creationSource: "web",
+                parentThreadId: command.threadId,
+                parentNodeId: run.payload.rootNodeId,
+                parentRunId: run.payload.id,
+                modelSelection: selection,
+                runtimeMode: "approval-required",
+                interactionMode: "plan",
+                title: selection.model,
+                task: `Give an independent second opinion. Answer directly. Do not edit files or delegate.\n\n${text}`,
+              },
+              events,
+              effects,
+              index,
+            );
+          }
+        }
         yield* recordSubagentFollowup(dispatched, events).pipe(mapDispatchError(command));
         break;
       }

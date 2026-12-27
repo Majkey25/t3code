@@ -536,6 +536,21 @@ export function useComposerSend(input: ComposerSendInput) {
     let sendCtx = detachedOverride
       ? detachedOverride.sendContext
       : composerRef.current?.getSendContext();
+    if (
+      activeThread &&
+      isServerThread &&
+      sendCtx?.multipleModelSelections &&
+      (queuedRunEdit.isEditing ||
+        promptAtSend.trimStart().startsWith("/") ||
+        activePendingUserInput ||
+        pendingApprovals.length > 0)
+    ) {
+      setThreadError(
+        activeThread.id,
+        m(msg("Send a plain question in an idle thread to ask multiple models.")),
+      );
+      return;
+    }
     // `/side` beats an open question and a plan follow-up, which would send the text to main.
     const sideChatCommand =
       sendCtx && !directAnnotation && !queuedRunEdit.isEditing
@@ -846,7 +861,8 @@ export function useComposerSend(input: ComposerSendInput) {
       notifyDirectAnnotationAttached();
       return;
     }
-    const multipleModelSelections = sendCtx.multipleModelSelections;
+    const parallel = isLocalDraftThread ? null : sendCtx.multipleModelSelections;
+    const multipleModelSelections = isLocalDraftThread ? sendCtx.multipleModelSelections : null;
     const approvalFeedbackTarget = pendingApprovalsRef.current.find(
       (approval) =>
         approval.supportsFeedback && approval.requestId === sendCtx.shownPendingApprovalIds[0],
@@ -1166,6 +1182,34 @@ export function useComposerSend(input: ComposerSendInput) {
     // A project may set its worktrees up with its own commands, which run only once a person
     // has approved their text. Asking takes as long as the user does, so the draft is compared
     // across it like any other wait before a send.
+    if (
+      parallel !== null &&
+      (readEnvironmentPresentation(environmentId)?.serverConfig?.environment.capabilities
+        .parallelReplies !== true ||
+        parallel.length < 2 ||
+        parallel.length > 3 ||
+        parallel[0]?.instanceId !== ctxSelectedModelSelection.instanceId ||
+        parallel[0].model !== ctxSelectedModelSelection.model ||
+        phase === "running" ||
+        shouldQueueBehindActiveRun ||
+        replyTo !== null ||
+        composerFilesSnapshot.length > 0 ||
+        prepareWorktree ||
+        compactBeforeSend ||
+        sendQueuesBehindSetup ||
+        composerAttachmentsSnapshot.length > 0 ||
+        composerTerminalContextsSnapshot.length > 0 ||
+        composerPreviewAnnotationsSnapshot.length > 0 ||
+        composerReviewCommentsSnapshot.length > 0 ||
+        composerThreadContextsSnapshot.length > 0 ||
+        composerEnvironmentContextsSnapshot.length > 0)
+    ) {
+      setThreadError(
+        threadIdForSend,
+        m(msg("Send a plain question in an idle thread to ask multiple models.")),
+      );
+      return;
+    }
     if (prepareWorktree || multipleModelSelections !== null) {
       const draftBeforeApproval = useComposerDraftStore
         .getState()
@@ -1249,7 +1293,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const multipleTargets: MultipleModelTarget[] = [];
     for (const resolved of resolveMultipleModelTargets(
       {
-        selections: multipleModelSelections ?? [],
+        selections: parallel ?? multipleModelSelections ?? [],
         providerInstanceEntries,
         messageText: messageTextForSend,
       },
@@ -1749,7 +1793,8 @@ export function useComposerSend(input: ComposerSendInput) {
           titleSeed: title,
           runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
-          dispatchMode: turnDispatchMode,
+          dispatchMode: parallel === null ? turnDispatchMode : "start",
+          ...(parallel === null ? {} : { parallelModels: multipleTargets.slice(1) }),
           ...(freshArm === undefined ? {} : { freshContext: true }),
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
@@ -1786,6 +1831,20 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (parallel !== null) {
+          const selections = draftFanoutSelectionsAtom(routeThreadKey);
+          const current = appAtomRegistry.get(selections);
+          if (
+            current?.length === parallel.length &&
+            current.every(
+              (model, index) =>
+                model.instanceId === parallel[index]?.instanceId &&
+                model.model === parallel[index]?.model,
+            )
+          ) {
+            appAtomRegistry.set(selections, null);
+          }
+        }
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,

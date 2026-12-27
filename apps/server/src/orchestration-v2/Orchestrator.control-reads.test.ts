@@ -1498,6 +1498,150 @@ it.effect("Stop ends a stuck native subagent that shares the parent's live sessi
   }).pipe(Effect.provide(layerLiveSessionTest)),
 );
 
+it.effect("one parallel send starts each model once before any of them finishes", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const threadId = ThreadId.make("thread:parallel");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-parallel"),
+      threadId,
+      projectId: ProjectId.make("project:parallel"),
+      title: "Test parallel replies",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const send = {
+      type: "message.dispatch",
+      commandId: CommandId.make("ask-together"),
+      threadId,
+      messageId: MessageId.make("message:parallel"),
+      text: "Why does this fail on Windows?",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+      parallelModels: [
+        {
+          selection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "sonnet" },
+          text: "Ultrathink:\nWhy does this fail on Windows?",
+        },
+        { selection: { instanceId, model: "gpt-6" }, text: "Why does this fail on Windows?" },
+      ],
+    } as const;
+    const duplicate = {
+      ...send,
+      commandId: CommandId.make("duplicate"),
+      parallelModels: [{ selection: modelSelection, text: send.text }],
+    };
+    yield* orchestrator.dispatch(duplicate).pipe(Effect.flip);
+    assert.deepEqual(yield* outbox.listByCommandId(duplicate.commandId), []);
+    yield* orchestrator.dispatch(send);
+    yield* orchestrator.dispatch(send);
+    const parent = yield* projections.getThreadProjection(threadId);
+    assert.equal(parent.runs.length, 1);
+    assert.equal(parent.subagents.length, 2);
+    assert.equal(
+      parent.turnItems.filter((item) => item.type === "subagent" && item.parallelReply).length,
+      2,
+    );
+    const starts = (yield* outbox.listByCommandId(send.commandId)).filter(
+      (e) => e.request.type === "provider-turn.start",
+    );
+    assert.equal(new Set(starts.map((e) => e.threadId)).size, 3);
+    assert.equal(starts.length, 3);
+    for (const task of parent.subagents) {
+      assert.equal(task.runId, parent.runs[0]!.id);
+      assert.equal(task.completionDelivery?.state, "disposed");
+      const child = yield* projections.getThreadProjection(task.childThreadId!);
+      assert.equal(child.thread.runtimeMode, "approval-required");
+      assert.equal(child.runs[0]?.modelSelection.model, task.model);
+      assert.include(child.messages[0]!.text, send.text);
+      assert.equal(child.messages[0]!.text.includes("Ultrathink:"), task.model === "sonnet");
+    }
+    const busy = {
+      ...send,
+      commandId: CommandId.make("busy"),
+      messageId: MessageId.make("busy"),
+    };
+    yield* orchestrator.dispatch(busy).pipe(Effect.flip);
+    assert.deepEqual(yield* outbox.listByCommandId(busy.commandId), []);
+
+    // Exercise the real worker queue. A serial worker cannot get past this barrier.
+    const entered = new Set<ThreadId>();
+    const allStarted = yield* Deferred.make<void>();
+    const executor = EffectWorker.OrchestrationEffectExecutorV2.of({
+      execute: (effect) => {
+        if (effect.request.type !== "provider-turn.start") return Effect.void;
+        entered.add(effect.threadId);
+        return entered.size === 3
+          ? Deferred.succeed(allStarted, undefined).pipe(Effect.asVoid)
+          : Deferred.await(allStarted);
+      },
+    });
+    const worker = EffectWorker.layerWithOptions({ workerId: "parallel-replies" }).pipe(
+      Layer.provide(Layer.succeed(EffectOutbox.EffectOutboxV2, outbox)),
+      Layer.provide(Layer.succeed(EffectWorker.OrchestrationEffectExecutorV2, executor)),
+    );
+    yield* Effect.gen(function* () {
+      yield* EffectWorker.runDaemonWithOptions().pipe(Effect.forkScoped);
+      yield* Deferred.await(allStarted);
+      for (const start of starts) yield* outbox.awaitSettled(start.id);
+    }).pipe(Effect.provide(worker), Effect.scoped);
+
+    // A follow-up question is for the user and must not schedule another paid primary turn.
+    const reactor = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor;
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    for (const [index, task] of parent.subagents.entries()) {
+      const child = (yield* projections.getThreadProjection(task.childThreadId!)).runs[0]!;
+      const question = {
+        id: EventId.make(`question:${index}`),
+        type: "runtime-request.updated",
+        threadId: task.childThreadId!,
+        runId: child.id,
+        occurredAt: now,
+        payload: {
+          id: RuntimeRequestId.make(`request:${index}`),
+          kind: "user_input",
+          status: "pending",
+          nodeId: child.rootNodeId!,
+          providerTurnId: null,
+          nativeRequestRef: null,
+          createdAt: now,
+          resolvedAt: null,
+          responseCapability:
+            index === 0
+              ? { type: "message" }
+              : { type: "live", providerSessionId: ProviderSessionId.make("parallel") },
+        },
+      } satisfies OrchestrationV2DomainEvent;
+      yield* sink.write({ events: [question] });
+      yield* reactor.handle(question);
+    }
+    assert.equal((yield* projections.getThreadProjection(threadId)).runs.length, 1);
+  }).pipe(
+    Effect.provide(
+      DelegatedTaskQuestionReactor.layer.pipe(
+        Layer.provideMerge(
+          makeTestLayer(undefined, adapter, {
+            ...adapter,
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            driver: ProviderDriverKind.make("claudeAgent"),
+          }),
+        ),
+      ),
+    ),
+  ),
+);
+
 it.effect("wakes the parent once when its delegated task asks a question", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
