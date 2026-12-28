@@ -17,18 +17,18 @@ describe("threadSelectionStore", () => {
   });
 
   describe("starting from the open thread", () => {
-    it("Cmd-click and Shift-click select the same threads", () => {
+    it("only starts from the open thread for a range selection", () => {
       const store = useThreadSelectionStore.getState();
-      store.toggleThread(THREAD_C, THREAD_B);
-      store.toggleThread(THREAD_D, THREAD_B);
+      store.toggleThread(THREAD_C);
+      store.toggleThread(THREAD_D);
       const toggled = [...useThreadSelectionStore.getState().selectedThreadKeys].toSorted();
 
       store.clearSelection();
       store.rangeSelectTo(THREAD_D, ORDERED, THREAD_B);
       const ranged = [...useThreadSelectionStore.getState().selectedThreadKeys].toSorted();
 
-      expect(toggled).toEqual([THREAD_B, THREAD_C, THREAD_D]);
-      expect(ranged).toEqual(toggled);
+      expect(toggled).toEqual([THREAD_C, THREAD_D]);
+      expect(ranged).toEqual([THREAD_B, THREAD_C, THREAD_D]);
     });
   });
 
@@ -68,8 +68,9 @@ describe("threadSelectionStore", () => {
 
     it("does not reselect a thread that Cmd-click deselected", () => {
       const store = useThreadSelectionStore.getState();
-      store.toggleThread(THREAD_E, THREAD_A);
-      store.toggleThread(THREAD_E, THREAD_A);
+      store.toggleThread(THREAD_A);
+      store.toggleThread(THREAD_E);
+      store.toggleThread(THREAD_E);
 
       store.rangeSelectTo(THREAD_C, ORDERED, THREAD_A);
 

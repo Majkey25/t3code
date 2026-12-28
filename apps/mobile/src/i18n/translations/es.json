@@ -8289,5 +8289,10 @@
   "bb1270b2126e33f3": ["En ", ["count"], " entornos"],
   "7411bdeb7cecff5d": ["¿Cerrar la sesión de los demás clientes en ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["¿Cerrar la sesión de los demás clientes en ", ["count"], " entornos?"],
-  "5effc6199cade99e": ["Los vínculos de otros equipos dejan de funcionar: ", ["machines"], "."]
+  "5effc6199cade99e": ["Los vínculos de otros equipos dejan de funcionar: ", ["machines"], "."],
+  "fda0222031d31a83": [["count", "plural", { "=1": "Copiar hilo", "other": "Copiar hilos" }]],
+  "84d5fac386b288ee": [["count", "plural", { "=1": "Copiar ID del hilo", "other": "Copiar los ID de los hilos" }]],
+  "91fe297f4a2d7730": [["count", "plural", { "one": [["count"], " hilo copiado"], "other": [["count"], " hilos copiados"] }]],
+  "715a85d2579dc074": "No se pudieron copiar los hilos",
+  "66964e7bc00989ba": [["count", "plural", { "=1": "Intenta copiar este hilo de nuevo.", "other": "Intenta copiar estos hilos de nuevo." }]]
 }

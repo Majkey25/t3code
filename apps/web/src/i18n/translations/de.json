@@ -13409,5 +13409,13 @@
   "bb1270b2126e33f3": ["Auf ", ["count"], " Umgebungen"],
   "7411bdeb7cecff5d": ["Alle anderen Clients auf ", ["environment"], " abmelden?"],
   "a3ba97233cdeb61c": ["Alle anderen Clients auf ", ["count"], " Umgebungen abmelden?"],
-  "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."]
+  "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."],
+  "91fe297f4a2d7730": [["count", "plural", { "one": [["count"], " Thread kopiert"], "other": [["count"], " Threads kopiert"] }]],
+  "715a85d2579dc074": "Threads konnten nicht kopiert werden",
+  "f86374cc7787b52e": ["Kopieren (", ["count"], ")"],
+  "036a9170d7e309a1": [["count", "plural", { "=1": "Thread-ID", "other": "Thread-IDs" }]],
+  "180d115b18ea7891": [["count", "plural", { "=1": "Thread-Link", "other": "Thread-Links" }]],
+  "c12a676aa8f61c97": "Thread-IDs konnten nicht kopiert werden",
+  "5e476082d79da672": "Die Zwischenablage-API ist beim Kopieren der Threads nicht verfügbar.",
+  "8bc9fe26fb0c53fc": "Threads konnten nicht in die Zwischenablage kopiert werden."
 }

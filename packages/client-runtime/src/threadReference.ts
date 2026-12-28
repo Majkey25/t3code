@@ -1,11 +1,19 @@
 import type { ComposerContextClipboardFragment } from "@t3tools/contracts/composerContextClipboard";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
-import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import {
+  COMPOSER_CONTEXT_MAX_RECORDS,
+  type ThreadContextRecord,
+} from "@t3tools/contracts/composerContext";
+import {
+  threadContextRecord,
+  toKindScopedComposerContextId,
+} from "@t3tools/shared/composerContextReferences";
 import { hostedThreadLink } from "@t3tools/shared/threadLinks";
 
+import { scopedThreadKey } from "./environment/scoped.ts";
 import { resolveThreadCurrentPullRequestLink } from "./threadPullRequests.ts";
-import { mSource, msg } from "gt-i18n";
+import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export interface ThreadReferenceCopyTarget {
@@ -19,6 +27,11 @@ export interface ThreadReferenceCopyTarget {
   readonly clipboardTarget: string;
   readonly successTitle: string;
   readonly failureTitle: string;
+}
+
+export interface ThreadChipCopyInput {
+  readonly threadRef: ScopedThreadRef;
+  readonly title: string;
 }
 
 /**
@@ -40,6 +53,66 @@ export function threadChipCopyTarget(
     clipboardTarget: "thread",
     successTitle: resolve(msg("Thread copied")),
     failureTitle: resolve(msg("Failed to copy thread")),
+  };
+}
+
+/**
+ * Links that open each thread from anywhere, joined by newlines, paired with one clipboard
+ * fragment for readable chips up to the clipboard limit. All links remain in plain text.
+ */
+export function threadsChipCopyTarget(
+  threads: ReadonlyArray<ThreadChipCopyInput>,
+  hostedAppUrl?: string,
+  resolve: M = mSource,
+): ThreadReferenceCopyTarget | null {
+  const unique: ThreadChipCopyInput[] = [];
+  const seen = new Set<string>();
+  for (const thread of threads) {
+    const key = scopedThreadKey(thread.threadRef);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(thread);
+  }
+  const first = unique[0];
+  if (!first) return null;
+  if (unique.length === 1) {
+    return threadChipCopyTarget(first.threadRef, first.title, hostedAppUrl, resolve);
+  }
+  const records: ThreadContextRecord[] = [];
+  const takenContextIds = new Set<string>();
+  for (const thread of unique.slice(0, COMPOSER_CONTEXT_MAX_RECORDS)) {
+    const base = threadContextRecord(thread.threadRef, thread.title);
+    let contextId = base.contextId;
+    for (let attempt = 0; takenContextIds.has(contextId); attempt += 1) {
+      contextId = toKindScopedComposerContextId(
+        "thread",
+        `${thread.threadRef.environmentId}/${thread.threadRef.threadId}/${attempt}`,
+      );
+    }
+    takenContextIds.add(contextId);
+    records.push(contextId === base.contextId ? base : { ...base, contextId });
+  }
+  const count = unique.length;
+  return {
+    kind: "thread",
+    value: unique.map((thread) => hostedThreadLink(thread.threadRef, hostedAppUrl)).join("\n"),
+    description: records.map((record) => record.title).join(", "),
+    fragment: {
+      version: 1,
+      source: { environmentId: first.threadRef.environmentId },
+      records,
+    },
+    clipboardTarget: "threads",
+    successTitle: resolve(
+      msg`${plural(
+        { count },
+        {
+          one: part`${{ count }} thread copied`,
+          other: part`${{ count }} threads copied`,
+        },
+      )}`,
+    ),
+    failureTitle: resolve(msg("Failed to copy threads")),
   };
 }
 

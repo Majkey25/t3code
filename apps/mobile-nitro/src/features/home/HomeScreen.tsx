@@ -77,6 +77,7 @@ import {
   resolveSidebarRowLayout,
   withoutSidebarRowItem,
 } from "@t3tools/client-runtime/thread-row-layout";
+import { threadsChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts/keybindings";
@@ -163,7 +164,7 @@ import {
   useSearchField,
 } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
+import { copyText, impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import { reviewPrompt } from "../appStore/reviewPrompt.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
 import * as Actions from "./threadListActions.ts";
@@ -1839,6 +1840,33 @@ function ChatsContent() {
     cancelSelection();
     void Actions.markThreadsUnread(bulkPlan.markUnread);
   };
+  const handleBulkCopyThreads = () => {
+    if (deletingSelection || selectedThreads.length === 0) return;
+    const target = threadsChipCopyTarget(
+      selectedThreads.map((thread) => ({
+        threadRef: { environmentId: thread.environmentId, threadId: thread.id },
+        title: thread.title,
+      })),
+      undefined,
+      m,
+    );
+    if (!target) return;
+    cancelSelection();
+    copyText(target.value);
+  };
+  const handleBulkCopyThreadIds = () => {
+    if (deletingSelection || selectedThreads.length === 0) return;
+    cancelSelection();
+    copyText(selectedThreads.map((thread) => thread.id).join("\n"));
+  };
+  useHardwareKeyboardCommand(
+    selectedThreads.length > 0 && !deletingSelection ? "copyThreadReference" : NO_HARDWARE_COMMANDS,
+    () => {
+      if (deletingSelection || selectedThreads.length === 0) return false;
+      handleBulkCopyThreads();
+      return true;
+    },
+  );
   const handleBulkArchive = () => {
     if (deletingSelection || bulkPlan.archive.length === 0) return;
     cancelSelection();
@@ -1948,6 +1976,8 @@ function ChatsContent() {
           onUnpin={handleBulkUnpin}
           onRegenerateTitles={handleBulkRegenerateTitles}
           onMarkUnread={handleBulkMarkUnread}
+          onCopyThreads={handleBulkCopyThreads}
+          onCopyThreadIds={handleBulkCopyThreadIds}
           onArchive={handleBulkArchive}
           onDelete={handleBulkDelete}
           onClearanceChange={setNoticeClearance}
