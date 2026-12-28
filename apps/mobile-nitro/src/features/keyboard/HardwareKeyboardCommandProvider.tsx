@@ -100,8 +100,10 @@ export function HardwareKeyboardCommandProvider() {
       commands.add("files");
       commands.add("terminal");
       commands.add("review");
-      if (activeRoute.name !== "ThreadTerminal") commands.add("copyThreadReference");
+      commands.add("copyThreadReference");
     }
+    // A visible sidebar can register this shortcut beside the terminal.
+    if (activeRoute.name === "ThreadTerminal") commands.delete("copyThreadReference");
     return [...commands];
     // oxlint-disable-next-line react/memo-dependencies -- registrationVersion and splitControlsKey invalidate external command/split snapshots.
   }, [activeRoute.name, activeThreadRef, paletteOpen, registrationVersion, splitControlsKey]);

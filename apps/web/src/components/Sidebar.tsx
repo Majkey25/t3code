@@ -3,7 +3,7 @@ import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
@@ -211,19 +211,23 @@ import {
   applySidebarThreadDrop,
   groupSidebarThreadsByProject,
   sidebarFolderExpansionKeys,
+  buildBulkCopyContextMenuItem,
   buildBulkTitleRegenerationContextMenuItem,
   buildBulkUnpinContextMenuItem,
   deleteSelectedThreadEntries,
+  isCopySelectedThreadsKeyDown,
   isSidebarNestedLinkClick,
   isTrailingDoubleClick,
   orderItemsByPreferredIds,
   planSidebarGroupMove,
   planSidebarThreadDrop,
   resolveAdjacentThreadId,
+  resolveOrderedSelectedThreads,
   resolveSidebarSweepKeys,
   resolveSidebarDropTarget,
   resolveSidebarDropVerb,
   resolveSidebarReorderableThreadKeys,
+  shouldCopySelectedThreadsForEvent,
   shouldCreateNewThreadInCurrentProject,
   resolveScopedNewThreadProjectRef,
   shouldNavigateAfterThreadPark,
@@ -254,8 +258,14 @@ import {
 } from "./sidebar/routeReveal";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { titleRegenerationToast } from "./threadTitleRegenerationToast";
-import { copyThreadReference } from "../lib/copyThreadReference";
-import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
+import {
+  copyThreadReference,
+  writeThreadReferenceToClipboardEvent,
+} from "../lib/copyThreadReference";
+import {
+  threadChipCopyTarget,
+  threadsChipCopyTarget,
+} from "@t3tools/client-runtime/thread-reference";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
 import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
@@ -273,7 +283,8 @@ import {
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
-import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
+import { isAppModalPage, isSidebarUtilityPage } from "./sidebar/mainAppLocation";
+import { eventDocument } from "../lib/ownerWindow";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -1102,12 +1113,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     },
   });
-  const { copyToClipboard: copyThreadIdToClipboard } = useCopyToClipboard<{ threadId: ThreadId }>({
-    onError: (error) => {
+  const { copyToClipboard: copyThreadIdToClipboard } = useCopyToClipboard<{ count?: number }>({
+    onError: (error, ctx) => {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Failed to copy thread ID`,
+          title:
+            ctx.count !== undefined && ctx.count > 1
+              ? gt`Failed to copy thread IDs`
+              : gt`Failed to copy thread ID`,
           description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
         }),
       );
@@ -1889,17 +1903,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const isMac = isMacPlatform(navigator.platform);
     const isModClick = isMac ? event.metaKey : event.ctrlKey;
     const threadKey = scopedThreadKey(threadRef);
-    const openThreadKey =
-      routeRowThreadKey !== null && orderedThreadKeysRef.current.includes(routeRowThreadKey)
-        ? routeRowThreadKey
-        : null;
     if (isModClick) {
       event.preventDefault();
-      toggleThreadSelection(threadKey, openThreadKey);
+      toggleThreadSelection(threadKey);
       return;
     }
     if (event.shiftKey) {
       event.preventDefault();
+      const openThreadKey =
+        routeRowThreadKey !== null && orderedThreadKeysRef.current.includes(routeRowThreadKey)
+          ? routeRowThreadKey
+          : null;
       rangeSelectTo(threadKey, orderedThreadKeysRef.current, openThreadKey);
       return;
     }
@@ -3059,11 +3073,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
   };
 
+  const selectedThreadsInOrder = () => {
+    const selectedKeys = useThreadSelectionStore.getState().selectedThreadKeys;
+    if (selectedKeys.size === 0) return [];
+    // A selected row can move into a collapsed shelf before the user copies it.
+    const lookup = [...selectedKeys].every((key) => threadByKey.has(key))
+      ? threadByKey
+      : new Map([
+          ...threads.map((thread) => [threadShellKey(thread), thread] as const),
+          ...threadByKey,
+        ]);
+    return resolveOrderedSelectedThreads(selectedKeys, orderedThreadKeys, lookup);
+  };
+
+  const selectedThreadsCopyTarget = (selection: readonly EnvironmentThreadShell[]) =>
+    threadsChipCopyTarget(
+      selection.map((thread) => ({
+        threadRef: scopeThreadRef(thread.environmentId, thread.id),
+        title: thread.title,
+      })),
+      configuredHostedAppUrl(),
+      messages,
+    );
+
   const handleMultiSelectContextMenu = useStableCallback(
     async (position: { x: number; y: number }, source: ContextMenuSource) => {
       const api = readLocalApi();
       if (!api) return;
       const selectedThreadKeys = [...useThreadSelectionStore.getState().selectedThreadKeys];
+      const copySelectedThreads = selectedThreadsInOrder();
       const threadKeys = selectedThreadKeys.filter((threadKey) =>
         threadByKeyRef.current.has(threadKey),
       );
@@ -3121,7 +3159,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const groups = joinableGroups(selectedThreads);
       const clicked = await settlePromise(() =>
         api.contextMenu.show(
-          // Same groups as the single-thread menu: status, edit and organize, remove.
+          // Same groups as the single-thread menu: status, edit and organize, copy, remove.
           joinMenuGroups([
             [
               ...(unpinMenuItem
@@ -3187,6 +3225,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 : []),
             ],
             [
+              buildBulkCopyContextMenuItem({
+                count: copySelectedThreads.length,
+                resolve: messages,
+              }),
+            ],
+            [
               {
                 id: "delete",
                 label: gt`Delete (${{ count }})`,
@@ -3200,6 +3244,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ),
       );
       if (clicked._tag === "Failure" || clicked.value === null) return;
+      if (clicked.value === "copy-thread") {
+        const target = selectedThreadsCopyTarget(copySelectedThreads);
+        if (target) void copyThreadReference(target);
+        return;
+      }
+      if (clicked.value === "copy-thread-id") {
+        copyThreadIdToClipboard(copySelectedThreads.map((thread) => thread.id).join("\n"), {
+          count: copySelectedThreads.length,
+        });
+        return;
+      }
       const actionTargets =
         clicked.value === "unpin"
           ? pinnedSelectedThreads
@@ -3618,7 +3673,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             );
             return;
           case "copy-thread-id":
-            copyThreadIdToClipboard(thread.id, { threadId: thread.id });
+            copyThreadIdToClipboard(thread.id, { count: 1 });
             return;
           case "archive": {
             if (confirmThreadArchive) {
@@ -3686,7 +3741,40 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       handleThreadContextMenu(threadRef, position, source, true),
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window keydown for thread navigation shortcuts using the current thread list
+  const copyTargetForEvent = (event: KeyboardEvent | ClipboardEvent) => {
+    if (!useThreadSelectionStore.getState().hasSelection()) return null;
+    if (
+      !shouldCopySelectedThreadsForEvent({
+        defaultPrevented: event.defaultPrevented,
+        target: event.target,
+        doc: eventDocument(event),
+        modalPageOpen: router.state.matches.some((match) => isAppModalPage(match.pathname)),
+      })
+    ) {
+      return null;
+    }
+    return selectedThreadsCopyTarget(selectedThreadsInOrder());
+  };
+
+  const handleSelectedThreadsKeyDown = useStableCallback((event: KeyboardEvent) => {
+    if (!isCopySelectedThreadsKeyDown(event, navigator.platform)) return;
+    const target = copyTargetForEvent(event);
+    if (!target) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void copyThreadReference(target, { notifySuccess: true });
+  });
+
+  const handleSelectedThreadsCopy = useStableCallback((event: ClipboardEvent) => {
+    const target = copyTargetForEvent(event);
+    if (!target) return;
+    if (!writeThreadReferenceToClipboardEvent(event, target, { notifySuccess: true })) {
+      event.preventDefault();
+      void copyThreadReference(target, { notifySuccess: true });
+    }
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window keydown and copy events for thread navigation and multi-select copy shortcuts
   useEffect(() => {
     const onWindowKeyDown = (event: KeyboardEvent, capture: boolean) => {
       if (event.defaultPrevented || event.repeat || isCommandPaletteOpen() || isModelPickerOpen()) {
@@ -3733,15 +3821,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       navigateToRowKey(orderedRowKeys[jumpIndex] ?? null);
     };
     const onCaptureKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, true);
-    const onBubbleKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, false);
+    const onBubbleKeyDown = (event: KeyboardEvent) => {
+      onWindowKeyDown(event, false);
+      handleSelectedThreadsKeyDown(event);
+    };
     window.addEventListener("keydown", onCaptureKeyDown, true);
     window.addEventListener("keydown", onBubbleKeyDown);
+    window.addEventListener("copy", handleSelectedThreadsCopy);
     return () => {
       window.removeEventListener("keydown", onCaptureKeyDown, true);
       window.removeEventListener("keydown", onBubbleKeyDown);
+      window.removeEventListener("copy", handleSelectedThreadsCopy);
     };
   }, [
     draftIdByRowKey,
+    handleSelectedThreadsCopy,
+    handleSelectedThreadsKeyDown,
     keybindings,
     navigateToDraft,
     navigateToThread,

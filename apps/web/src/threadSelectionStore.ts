@@ -8,8 +8,7 @@ export interface ThreadSelectionState {
 }
 
 interface ThreadSelectionStore extends ThreadSelectionState {
-  /** The open thread looks selected, so a new selection starts from it. */
-  toggleThread: (threadKey: string, openThreadKey?: string | null) => void;
+  toggleThread: (threadKey: string) => void;
   /** Requires ordered scoped thread keys from the same project. */
   rangeSelectTo: (
     threadKey: string,
@@ -36,13 +35,10 @@ export const useThreadSelectionStore = create<ThreadSelectionStore>((set, get) =
   anchorThreadKey: null,
   rangeThreadKeys: EMPTY_SET,
 
-  toggleThread: (threadKey, openThreadKey = null) => {
+  toggleThread: (threadKey) => {
     set((state) => {
       const next = new Set(state.selectedThreadKeys);
-      if (next.size === 0 && openThreadKey !== null && openThreadKey !== threadKey) {
-        next.add(openThreadKey);
-        next.add(threadKey);
-      } else if (next.has(threadKey)) {
+      if (next.has(threadKey)) {
         next.delete(threadKey);
       } else {
         next.add(threadKey);

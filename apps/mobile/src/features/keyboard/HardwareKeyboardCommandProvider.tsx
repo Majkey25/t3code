@@ -53,7 +53,8 @@ export function HardwareKeyboardCommandOverlay() {
 export function HardwareKeyboardCommandProvider({
   children,
   pathname,
-}: PropsWithChildren<{ readonly pathname: string }>) {
+  terminalActive,
+}: PropsWithChildren<{ readonly pathname: string; readonly terminalActive: boolean }>) {
   const navigation = useNavigation();
   const messages = useMessages();
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -126,10 +127,12 @@ export function HardwareKeyboardCommandProvider({
       commands.add("agents");
       commands.add("terminal");
       commands.add("review");
-      if (pathname.split("/")[4] !== "terminal") commands.add("copyThreadReference");
+      commands.add("copyThreadReference");
     }
+    // A visible sidebar can register this shortcut beside the terminal.
+    if (terminalActive) commands.delete("copyThreadReference");
     return [...commands];
-  }, [activeThreadRef, pathname, registeredCommands, navigation]);
+  }, [activeThreadRef, pathname, registeredCommands, navigation, terminalActive]);
 
   const onCommand = useCallback(
     (command: HardwareKeyboardCommand) => {

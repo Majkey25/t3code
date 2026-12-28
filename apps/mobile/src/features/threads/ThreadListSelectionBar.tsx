@@ -19,6 +19,7 @@ import {
   type BulkThreadActionsPlan,
   type ThreadSelectionState,
 } from "@t3tools/client-runtime/state/thread-selection";
+import { threadsChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import * as Haptics from "expo-haptics";
@@ -34,6 +35,8 @@ import { Menu } from "../../components/ui/Menu";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { useHardwareBack } from "../../lib/backHandler";
 import { cn } from "../../lib/cn";
+import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { copyThreadReference } from "../../lib/copyThreadReference";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { MOBILE_SHAPE } from "../../lib/designTokens";
 import {
@@ -103,6 +106,7 @@ export function useThreadListSelection(input: {
   readonly selectionBar: ReactNode;
 } {
   const m = useMessages();
+  const gt = useGT();
 
   const { active, selection, onSelectionChange } = input;
   const visibleKeys = input.visibleThreads.map(threadSelectionKey);
@@ -248,6 +252,48 @@ export function useThreadListSelection(input: {
     cancelSelection();
     void input.actions.markThreadsUnread(plan.markUnread);
   };
+  const handleCopyThreads = () => {
+    if (deleting || selectedThreads.length === 0) return;
+    const target = threadsChipCopyTarget(
+      selectedThreads.map((thread) => ({
+        threadRef: { environmentId: thread.environmentId, threadId: thread.id },
+        title: thread.title,
+      })),
+      undefined,
+      m,
+    );
+    if (!target) return;
+    cancelSelection();
+    void copyThreadReference(target).then((didCopy) => {
+      if (!didCopy) {
+        Dialog.alert(
+          target.failureTitle,
+          gt`${plural(
+            { count: selectedThreads.length },
+            { "=1": "Try copying this thread again.", other: "Try copying these threads again." },
+          )}`,
+        );
+      }
+    });
+  };
+  const handleCopyThreadIds = () => {
+    if (deleting || selectedThreads.length === 0) return;
+    cancelSelection();
+    copyTextWithHaptic(selectedThreads.map((thread) => thread.id).join("\n"), {
+      target: selectedThreads.length === 1 ? "thread-id" : "thread-ids",
+    });
+  };
+  const copySelection = useStableCallback(() => {
+    if (!input.active || deleting || selectedThreads.length === 0) return false;
+    handleCopyThreads();
+    return true;
+  });
+  useHardwareKeyboardCommand(
+    selectedThreads.length > 0 && input.active && !deleting
+      ? "copyThreadReference"
+      : NO_HARDWARE_COMMANDS,
+    copySelection,
+  );
   const handleArchive = () => {
     if (deleting || plan.archive.length === 0) return;
     cancelSelection();
@@ -278,6 +324,8 @@ export function useThreadListSelection(input: {
       onUnpin={handleUnpin}
       onRegenerateTitles={handleRegenerateTitles}
       onMarkUnread={handleMarkUnread}
+      onCopyThreads={handleCopyThreads}
+      onCopyThreadIds={handleCopyThreadIds}
       onArchive={handleArchive}
       onDelete={handleDelete}
     />
@@ -320,6 +368,8 @@ function ThreadListSelectionBar(props: {
   readonly onUnpin: () => void;
   readonly onRegenerateTitles: () => void;
   readonly onMarkUnread: () => void;
+  readonly onCopyThreads: () => void;
+  readonly onCopyThreadIds: () => void;
   readonly onArchive: () => void;
   readonly onDelete: () => void;
 }) {
@@ -391,6 +441,14 @@ function ThreadListSelectionBar(props: {
   const markUnreadLabel = isSubset(plan.markUnread.length)
     ? gt`Mark unread (${{ count: plan.markUnread.length }})`
     : gt`Mark unread`;
+  const copyThreadsLabel = gt`${plural(
+    { count: selectedCount },
+    { "=1": "Copy thread", other: "Copy threads" },
+  )}`;
+  const copyThreadIdsLabel = gt`${plural(
+    { count: selectedCount },
+    { "=1": "Copy thread ID", other: "Copy thread IDs" },
+  )}`;
   const deleteLabel = isSubset(plan.delete.length)
     ? gt`Delete (${{ count: plan.delete.length }})`
     : gt({ context: "verb, thread action" })`Delete`;
@@ -451,6 +509,12 @@ function ThreadListSelectionBar(props: {
     ...(plan.markUnread.length > 0
       ? [{ id: "mark-unread", title: markUnreadLabel, image: "envelope.badge" }]
       : []),
+    ...(selectedCount > 0
+      ? [
+          { id: "copy-thread", title: copyThreadsLabel, image: "text.bubble" },
+          { id: "copy-thread-id", title: copyThreadIdsLabel, image: "doc.on.doc" },
+        ]
+      : []),
     ...(plan.primaryAction !== "archive" && plan.archive.length > 0
       ? [{ id: "archive", title: archiveLabel, image: "archivebox" }]
       : []),
@@ -478,6 +542,8 @@ function ThreadListSelectionBar(props: {
     else if (event === "unpin") props.onUnpin();
     else if (event === "regenerate-title") props.onRegenerateTitles();
     else if (event === "mark-unread") props.onMarkUnread();
+    else if (event === "copy-thread") props.onCopyThreads();
+    else if (event === "copy-thread-id") props.onCopyThreadIds();
     else if (event === "archive") props.onArchive();
     else if (event === "delete") props.onDelete();
     else if (event.startsWith("snooze:")) handleSnoozeEvent(event);

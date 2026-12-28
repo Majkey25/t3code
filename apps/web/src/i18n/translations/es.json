@@ -13161,5 +13161,13 @@
   "bb1270b2126e33f3": ["En ", ["count"], " entornos"],
   "7411bdeb7cecff5d": ["¿Cerrar la sesión de los demás clientes en ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["¿Cerrar la sesión de los demás clientes en ", ["count"], " entornos?"],
-  "5effc6199cade99e": ["Los vínculos de otros equipos dejan de funcionar: ", ["machines"], "."]
+  "5effc6199cade99e": ["Los vínculos de otros equipos dejan de funcionar: ", ["machines"], "."],
+  "91fe297f4a2d7730": [["count", "plural", { "one": [["count"], " hilo copiado"], "other": [["count"], " hilos copiados"] }]],
+  "715a85d2579dc074": "No se pudieron copiar los hilos",
+  "f86374cc7787b52e": ["Copiar (", ["count"], ")"],
+  "036a9170d7e309a1": [["count", "plural", { "=1": "ID del hilo", "other": "ID de los hilos" }]],
+  "180d115b18ea7891": [["count", "plural", { "=1": "Enlace al hilo", "other": "Enlaces a los hilos" }]],
+  "c12a676aa8f61c97": "No se pudieron copiar los ID de los hilos",
+  "5e476082d79da672": "La API del portapapeles no está disponible para copiar los hilos.",
+  "8bc9fe26fb0c53fc": "No se pudieron copiar los hilos al portapapeles."
 }

@@ -8449,5 +8449,10 @@
   "bb1270b2126e33f3": ["Auf ", ["count"], " Umgebungen"],
   "7411bdeb7cecff5d": ["Alle anderen Clients auf ", ["environment"], " abmelden?"],
   "a3ba97233cdeb61c": ["Alle anderen Clients auf ", ["count"], " Umgebungen abmelden?"],
-  "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."]
+  "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."],
+  "fda0222031d31a83": [["count", "plural", { "=1": "Thread kopieren", "other": "Threads kopieren" }]],
+  "84d5fac386b288ee": [["count", "plural", { "=1": "Thread-ID kopieren", "other": "Thread-IDs kopieren" }]],
+  "91fe297f4a2d7730": [["count", "plural", { "one": [["count"], " Thread kopiert"], "other": [["count"], " Threads kopiert"] }]],
+  "715a85d2579dc074": "Threads konnten nicht kopiert werden",
+  "66964e7bc00989ba": [["count", "plural", { "=1": "Versuche erneut, diesen Thread zu kopieren.", "other": "Versuche erneut, diese Threads zu kopieren." }]]
 }

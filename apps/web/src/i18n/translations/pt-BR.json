@@ -13115,5 +13115,13 @@
   "bb1270b2126e33f3": ["Em ", ["count"], " ambientes"],
   "7411bdeb7cecff5d": ["Desconectar todos os outros clientes em ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Desconectar todos os outros clientes em ", ["count"], " ambientes?"],
-  "5effc6199cade99e": ["Os vínculos de outras máquinas param de funcionar: ", ["machines"], "."]
+  "5effc6199cade99e": ["Os vínculos de outras máquinas param de funcionar: ", ["machines"], "."],
+  "91fe297f4a2d7730": [["count", "plural", { "one": [["count"], " thread copiada"], "other": [["count"], " threads copiadas"] }]],
+  "715a85d2579dc074": "Falha ao copiar as threads",
+  "f86374cc7787b52e": ["Copiar (", ["count"], ")"],
+  "036a9170d7e309a1": [["count", "plural", { "=1": "ID da thread", "other": "IDs das threads" }]],
+  "180d115b18ea7891": [["count", "plural", { "=1": "Link da thread", "other": "Links das threads" }]],
+  "c12a676aa8f61c97": "Falha ao copiar os IDs das threads",
+  "5e476082d79da672": "A API da área de transferência não está disponível para copiar as threads.",
+  "8bc9fe26fb0c53fc": "Não foi possível copiar as threads para a área de transferência."
 }

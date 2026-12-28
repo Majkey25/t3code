@@ -605,7 +605,10 @@ function RootStackLayout(props: {
       flowKey={draftRoute === undefined ? undefined : newTaskFlowKey(draftRoute)}
       routeDraftId={routeDraftId}
     >
-      <HardwareKeyboardCommandProvider pathname={pathname}>
+      <HardwareKeyboardCommandProvider
+        pathname={pathname}
+        terminalActive={workspaceLocation.routeName === "ThreadTerminal"}
+      >
         <ShowcaseReadyMarker />
         <SettingsEnvironmentFilterProvider open={settingsOpen}>
           <WorkspaceConnectionStatusProvider>
